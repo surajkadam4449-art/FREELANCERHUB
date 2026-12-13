@@ -1,0 +1,328 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPortalToken(token) {
+      return token is string && token.size() >= 20 && token.size() <= 64 && token.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    function isValidCurrency(currency) {
+      return currency is string && currency in ['USD', 'EUR', 'GBP', 'INR', 'CAD', 'AUD'];
+    }
+
+    function isValidUserWorkspace(data) {
+      return data.keys().hasAll(['uid', 'studioName', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'studioName', 'ownerName', 'ownerEmail', 'currency',
+          'defaultTaxRate', 'defaultPaymentTermsDays', 'reminderEnabled',
+          'reminderDaysBefore', 'reminderDaysAfter', 'reminderTemplateSubject',
+          'reminderTemplateBody', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && data.studioName is string && data.studioName.size() >= 1 && data.studioName.size() <= 120
+        && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 120))
+        && (!('ownerEmail' in data) || (data.ownerEmail is string && data.ownerEmail.size() <= 160))
+        && isValidCurrency(data.currency)
+        && (!('defaultTaxRate' in data) || (data.defaultTaxRate is number && data.defaultTaxRate >= 0 && data.defaultTaxRate <= 100))
+        && (!('defaultPaymentTermsDays' in data) || (data.defaultPaymentTermsDays is number && data.defaultPaymentTermsDays >= 0 && data.defaultPaymentTermsDays <= 180))
+        && (!('reminderEnabled' in data) || data.reminderEnabled is bool)
+        && (!('reminderDaysBefore' in data) || (data.reminderDaysBefore is number && data.reminderDaysBefore >= 0 && data.reminderDaysBefore <= 60))
+        && (!('reminderDaysAfter' in data) || (data.reminderDaysAfter is list && data.reminderDaysAfter.size() <= 5 && (data.reminderDaysAfter.size() == 0 || data.reminderDaysAfter[0] is number)))
+        && (!('reminderTemplateSubject' in data) || (data.reminderTemplateSubject is string && data.reminderTemplateSubject.size() <= 200))
+        && (!('reminderTemplateBody' in data) || (data.reminderTemplateBody is string && data.reminderTemplateBody.size() <= 2000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClient(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'company', 'email', 'status', 'paymentTermsDays', 'portalToken', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'company', 'email', 'phone', 'status',
+          'paymentTermsDays', 'hourlyRate', 'portalToken', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.company is string && data.company.size() >= 1 && data.company.size() <= 140
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && data.status is string && data.status in ['active', 'retainer', 'archived']
+        && data.paymentTermsDays is number && data.paymentTermsDays >= 0 && data.paymentTermsDays <= 180
+        && (!('hourlyRate' in data) || (data.hourlyRate is number && data.hourlyRate >= 0 && data.hourlyRate <= 100000))
+        && isValidPortalToken(data.portalToken)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll([
+          'ownerId', 'clientId', 'clientName', 'clientCompany', 'invoiceNumber',
+          'title', 'status', 'issueDate', 'dueDate', 'subtotal', 'taxRate',
+          'taxAmount', 'totalAmount', 'lineItems', 'reminderCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'clientId', 'clientName', 'clientCompany', 'invoiceNumber',
+          'title', 'status', 'issueDate', 'dueDate', 'paidDate', 'subtotal',
+          'taxRate', 'taxAmount', 'totalAmount', 'lineItems', 'reminderCount',
+          'lastRemindedAt', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && isValidId(data.clientId)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.clientCompany is string && data.clientCompany.size() >= 1 && data.clientCompany.size() <= 140
+        && data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.status is string && data.status in ['draft', 'sent', 'paid', 'overdue']
+        && data.issueDate is string && data.issueDate.size() >= 8 && data.issueDate.size() <= 20
+        && data.dueDate is string && data.dueDate.size() >= 8 && data.dueDate.size() <= 20
+        && (!('paidDate' in data) || (data.paidDate is string && data.paidDate.size() <= 20))
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000000
+        && data.taxRate is number && data.taxRate >= 0 && data.taxRate <= 100
+        && data.taxAmount is number && data.taxAmount >= 0 && data.taxAmount <= 100000000
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000
+        && data.lineItems is list && data.lineItems.size() >= 1 && data.lineItems.size() <= 25 && data.lineItems[0] is map
+        && data.reminderCount is number && data.reminderCount >= 0 && data.reminderCount <= 100
+        && (!('lastRemindedAt' in data) || (data.lastRemindedAt is string && data.lastRemindedAt.size() <= 40))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReminderLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'invoiceId', 'invoiceNumber', 'clientId', 'clientName',
+          'ruleType', 'channel', 'recipientEmail', 'subject', 'messagePreview', 'status', 'sentAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'invoiceId', 'invoiceNumber', 'clientId', 'clientName',
+          'ruleType', 'channel', 'recipientEmail', 'subject', 'messagePreview', 'status', 'sentAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && isValidId(data.invoiceId)
+        && data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 40
+        && isValidId(data.clientId)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.ruleType is string && data.ruleType in ['upcoming', 'due_today', 'overdue_7', 'overdue_14', 'manual']
+        && data.channel is string && data.channel in ['email', 'portal_notice']
+        && data.recipientEmail is string && data.recipientEmail.size() >= 3 && data.recipientEmail.size() <= 160
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 240
+        && data.messagePreview is string && data.messagePreview.size() >= 1 && data.messagePreview.size() <= 2000
+        && data.status is string && data.status in ['sent', 'scheduled']
+        && data.sentAt is timestamp;
+    }
+
+    function isValidPortalWorkspace(data) {
+      return data.keys().hasAll([
+          'ownerId', 'clientId', 'clientCompany', 'studioName',
+          'projectTitle', 'allowClientUploads', 'invoiceSummaries', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'clientId', 'clientCompany', 'studioName',
+          'projectTitle', 'welcomeNote', 'allowClientUploads', 'invoiceSummaries', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && isValidId(data.clientId)
+        && data.clientCompany is string && data.clientCompany.size() >= 1 && data.clientCompany.size() <= 140
+        && data.studioName is string && data.studioName.size() >= 1 && data.studioName.size() <= 120
+        && data.projectTitle is string && data.projectTitle.size() >= 1 && data.projectTitle.size() <= 160
+        && (!('welcomeNote' in data) || (data.welcomeNote is string && data.welcomeNote.size() <= 1000))
+        && data.allowClientUploads is bool
+        && data.invoiceSummaries is list && data.invoiceSummaries.size() <= 50
+        && (data.invoiceSummaries.size() == 0 || data.invoiceSummaries[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortalFile(data, portalToken, expectedOwnerId, expectedUploader) {
+      return data.keys().hasAll([
+          'ownerId', 'portalToken', 'fileName', 'category', 'sizeBytes', 'mimeType', 'uploadedBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'portalToken', 'fileName', 'category', 'sizeBytes', 'mimeType', 'summary', 'uploadedBy', 'fileUrl', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == expectedOwnerId && data.ownerId.size() <= 128
+        && data.portalToken is string && data.portalToken == portalToken
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180
+        && data.category is string && data.category in ['deliverable', 'contract', 'invoice_pdf', 'brand_asset', 'feedback']
+        && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 500000000
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120
+        && (!('summary' in data) || (data.summary is string && data.summary.size() <= 600))
+        && data.uploadedBy is string && data.uploadedBy == expectedUploader
+        && (!('fileUrl' in data) || (data.fileUrl is string && data.fileUrl.size() <= 500 && (data.fileUrl == '' || data.fileUrl.matches('^https?://.*'))))
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserWorkspace(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserWorkspace(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'studioName', 'ownerName', 'ownerEmail', 'currency',
+          'defaultTaxRate', 'defaultPaymentTermsDays', 'reminderEnabled',
+          'reminderDaysBefore', 'reminderDaysAfter', 'reminderTemplateSubject',
+          'reminderTemplateBody', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /clients/{clientId} {
+      allow get: if isValidId(clientId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(clientId)
+        && isSignedIn()
+        && isValidClient(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(clientId)
+        && isOwner(existing().ownerId)
+        && isValidClient(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'company', 'email', 'phone', 'status',
+          'paymentTermsDays', 'hourlyRate', 'portalToken', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(clientId) && isOwner(existing().ownerId);
+    }
+
+    match /invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(invoiceId)
+        && isSignedIn()
+        && isValidInvoice(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/clients/$(incoming().clientId))
+        && get(/databases/$(database)/documents/clients/$(incoming().clientId)).data.ownerId == request.auth.uid;
+      allow update: if isValidId(invoiceId)
+        && isOwner(existing().ownerId)
+        && isValidInvoice(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().clientId == existing().clientId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status != 'paid'
+        && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'clientName', 'clientCompany', 'invoiceNumber', 'title', 'status',
+              'issueDate', 'dueDate', 'paidDate', 'subtotal', 'taxRate',
+              'taxAmount', 'totalAmount', 'lineItems', 'notes', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            incoming().reminderCount == existing().reminderCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reminderCount', 'lastRemindedAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(invoiceId) && isOwner(existing().ownerId);
+    }
+
+    match /reminderLogs/{logId} {
+      allow get: if isValidId(logId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(logId)
+        && isSignedIn()
+        && isValidReminderLog(incoming())
+        && incoming().sentAt == request.time
+        && exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId))
+        && get(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data.ownerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isOwner(existing().ownerId);
+    }
+
+    match /portals/{portalToken} {
+      // Secret-token-scoped access without PII; listing all portals is strictly denied
+      allow get: if isValidPortalToken(portalToken);
+      allow list: if false;
+      allow create: if isValidPortalToken(portalToken)
+        && isSignedIn()
+        && isValidPortalWorkspace(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/clients/$(incoming().clientId))
+        && get(/databases/$(database)/documents/clients/$(incoming().clientId)).data.ownerId == request.auth.uid;
+      allow update: if isValidPortalToken(portalToken)
+        && isOwner(existing().ownerId)
+        && isValidPortalWorkspace(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().clientId == existing().clientId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'clientCompany', 'studioName', 'projectTitle', 'welcomeNote',
+          'allowClientUploads', 'invoiceSummaries', 'updatedAt'
+        ]);
+      allow delete: if isValidPortalToken(portalToken) && isOwner(existing().ownerId);
+
+      match /files/{fileId} {
+        allow get: if isValidPortalToken(portalToken) && isValidId(fileId);
+        allow list: if isValidPortalToken(portalToken) && existing().portalToken == portalToken;
+        allow create: if isValidPortalToken(portalToken)
+          && isValidId(fileId)
+          && exists(/databases/$(database)/documents/portals/$(portalToken))
+          && incoming().createdAt == request.time
+          && (
+            (
+              isSignedIn()
+              && get(/databases/$(database)/documents/portals/$(portalToken)).data.ownerId == request.auth.uid
+              && isValidPortalFile(incoming(), portalToken, request.auth.uid, 'freelancer')
+            )
+            ||
+            (
+              get(/databases/$(database)/documents/portals/$(portalToken)).data.allowClientUploads == true
+              && isValidPortalFile(
+                incoming(),
+                portalToken,
+                get(/databases/$(database)/documents/portals/$(portalToken)).data.ownerId,
+                'client'
+              )
+            )
+          );
+        allow update: if false;
+        allow delete: if isValidPortalToken(portalToken)
+          && isValidId(fileId)
+          && isOwner(existing().ownerId);
+      }
+    }
+  }
+}

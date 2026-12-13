@@ -1,0 +1,6 @@
+{
+  "name": "FreelancerHub",
+  "description": "Client management, invoicing, automated payment reminders, revenue analytics, and client file-sharing portals for independent freelancers and studios.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
